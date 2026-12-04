@@ -1,0 +1,177 @@
+{
+  "baseline": {
+    "recall@4": 0.64,
+    "recall@10": 0.64,
+    "mrr": 0.8,
+    "ndcg@4": 0.7025351675373492,
+    "ndcg@10": 0.6446223938351163
+  },
+  "after_norerank": {
+    "recall@4": 0.5635714285714286,
+    "recall@10": 0.7085714285714285,
+    "mrr": 0.7033333333333334,
+    "ndcg@4": 0.5829647021325068,
+    "ndcg@10": 0.6282082031361167
+  },
+  "after_rerank": {
+    "recall@4": 0.8135714285714286,
+    "recall@10": 0.8135714285714286,
+    "mrr": 0.875,
+    "ndcg@4": 0.7975180870600906,
+    "ndcg@10": 0.7677656530686674
+  },
+  "baseline_ragas": {
+    "faithfulness": 1.0,
+    "answer_relevancy": 0.7744686634832911,
+    "context_precision": 0.9999999999354167,
+    "context_recall": 1.0
+  },
+  "after_ragas": {
+    "faithfulness": 1.0,
+    "answer_relevancy": 0.8839921674832455,
+    "context_precision": 0.9499999999405555,
+    "context_recall": 1.0
+  },
+  "coverage": [
+    {
+      "qid": "q01",
+      "question": "What is the notice period for an L5 employee?",
+      "baseline_qrels": 2,
+      "after_qrels": 2,
+      "baseline_coverage@4": 1.0,
+      "baseline_all@4": true,
+      "after_norerank_coverage@4": 1.0,
+      "after_norerank_coverage@6": 1.0,
+      "after_norerank_coverage@10": 1.0,
+      "after_rerank_coverage@4": 1.0,
+      "after_rerank_coverage@6": 1.0,
+      "after_rerank_coverage@10": 1.0
+    },
+    {
+      "qid": "q02",
+      "question": "How many casual leave days do employees get per year?",
+      "baseline_qrels": 1,
+      "after_qrels": 1,
+      "baseline_coverage@4": 0.0,
+      "baseline_all@4": false,
+      "after_norerank_coverage@4": 1.0,
+      "after_norerank_coverage@6": 1.0,
+      "after_norerank_coverage@10": 1.0,
+      "after_rerank_coverage@4": 1.0,
+      "after_rerank_coverage@6": 1.0,
+      "after_rerank_coverage@10": 1.0
+    },
+    {
+      "qid": "q03",
+      "question": "What is the probation period for new full-time employees, and what is the notice period during probation?",
+      "baseline_qrels": 9,
+      "after_qrels": 7,
+      "baseline_coverage@4": 1.0,
+      "baseline_all@4": true,
+      "after_norerank_coverage@4": 1.0,
+      "after_norerank_coverage@6": 1.0,
+      "after_norerank_coverage@10": 1.0,
+      "after_rerank_coverage@4": 1.0,
+      "after_rerank_coverage@6": 1.0,
+      "after_rerank_coverage@10": 1.0
+    },
+    {
+      "qid": "q04",
+      "question": "What is the EPF contribution rate for employees and employers?",
+      "baseline_qrels": 1,
+      "after_qrels": 1,
+      "baseline_coverage@4": 1.0,
+      "baseline_all@4": true,
+      "after_norerank_coverage@4": 1.0,
+      "after_norerank_coverage@6": 1.0,
+      "after_norerank_coverage@10": 1.0,
+      "after_rerank_coverage@4": 1.0,
+      "after_rerank_coverage@6": 1.0,
+      "after_rerank_coverage@10": 1.0
+    },
+    {
+      "qid": "q05",
+      "question": "What is the gratuity formula and when is gratuity payable?",
+      "baseline_qrels": 5,
+      "after_qrels": 5,
+      "baseline_coverage@4": 1.0,
+      "baseline_all@4": true,
+      "after_norerank_coverage@4": 1.0,
+      "after_norerank_coverage@6": 1.0,
+      "after_norerank_coverage@10": 1.0,
+      "after_rerank_coverage@4": 1.0,
+      "after_rerank_coverage@6": 1.0,
+      "after_rerank_coverage@10": 1.0
+    },
+    {
+      "qid": "q06",
+      "question": "What are the password requirements for company accounts?",
+      "baseline_qrels": 1,
+      "after_qrels": 1,
+      "baseline_coverage@4": 1.0,
+      "baseline_all@4": true,
+      "after_norerank_coverage@4": 1.0,
+      "after_norerank_coverage@6": 1.0,
+      "after_norerank_coverage@10": 1.0,
+      "after_rerank_coverage@4": 1.0,
+      "after_rerank_coverage@6": 1.0,
+      "after_rerank_coverage@10": 1.0
+    },
+    {
+      "qid": "q07",
+      "question": "Is MFA mandatory, and which accounts does it cover?",
+      "baseline_qrels": 1,
+      "after_qrels": 1,
+      "baseline_coverage@4": 1.0,
+      "baseline_all@4": true,
+      "after_norerank_coverage@4": 1.0,
+      "after_norerank_coverage@6": 1.0,
+      "after_norerank_coverage@10": 1.0,
+      "after_rerank_coverage@4": 1.0,
+      "after_rerank_coverage@6": 1.0,
+      "after_rerank_coverage@10": 1.0
+    },
+    {
+      "qid": "q08",
+      "question": "What is the gift limit under the code of conduct, and what should an employee do with a higher-value gift?",
+      "baseline_qrels": 1,
+      "after_qrels": 1,
+      "baseline_coverage@4": 1.0,
+      "baseline_all@4": true,
+      "after_norerank_coverage@4": 0.0,
+      "after_norerank_coverage@6": 1.0,
+      "after_norerank_coverage@10": 1.0,
+      "after_rerank_coverage@4": 1.0,
+      "after_rerank_coverage@6": 1.0,
+      "after_rerank_coverage@10": 1.0
+    },
+    {
+      "qid": "q09",
+      "question": "How long do employees have to submit an expense claim, and what is the hotel limit in Tier-1 cities?",
+      "baseline_qrels": 6,
+      "after_qrels": 4,
+      "baseline_coverage@4": 1.0,
+      "baseline_all@4": true,
+      "after_norerank_coverage@4": 1.0,
+      "after_norerank_coverage@6": 1.0,
+      "after_norerank_coverage@10": 1.0,
+      "after_rerank_coverage@4": 1.0,
+      "after_rerank_coverage@6": 1.0,
+      "after_rerank_coverage@10": 1.0
+    },
+    {
+      "qid": "q10",
+      "question": "What is the company's mission and when was Aurora Dynamics founded?",
+      "baseline_qrels": 2,
+      "after_qrels": 2,
+      "baseline_coverage@4": 0.5,
+      "baseline_all@4": false,
+      "after_norerank_coverage@4": 0.0,
+      "after_norerank_coverage@6": 0.0,
+      "after_norerank_coverage@10": 0.0,
+      "after_rerank_coverage@4": 1.0,
+      "after_rerank_coverage@6": 1.0,
+      "after_rerank_coverage@10": 1.0
+    }
+  ]
+}
