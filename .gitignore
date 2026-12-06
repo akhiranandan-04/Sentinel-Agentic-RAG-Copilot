@@ -1,0 +1,7 @@
+﻿.env
+PROJECT_BRIEF.md
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+Thumbs.db
