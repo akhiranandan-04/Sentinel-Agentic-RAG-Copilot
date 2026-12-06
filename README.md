@@ -29,8 +29,6 @@ Private KB first · evidence-graded generation · web fallback with retry guard 
 7. [Adopting This for Your Company](#7-adopting-this-for-your-company)
 8. [Quickstart](#8-quickstart)
 9. [Repository Layout](#9-repository-layout)
-10. [Configuration Reference](#10-configuration-reference)
-11. [Limitations & Roadmap](#11-limitations--roadmap)
 
 ---
 
