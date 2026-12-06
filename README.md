@@ -23,17 +23,14 @@ Private KB first · evidence-graded generation · web fallback with retry guard 
 1. [The Problem](#1-the-problem)
 2. [What This System Does](#2-what-this-system-does)
 3. [Architecture](#3-architecture)
-4. [The RAG Pipeline, Step by Step](#4-the-rag-pipeline-step-by-step)
-5. [Exact-Source Citations](#5-exact-source-citations)
-6. [Observability Dashboard](#6-observability-dashboard)
-7. [Evaluation Results](#7-evaluation-results)
-8. [Production Readiness](#8-production-readiness)
-9. [Adopting This for Your Company](#9-adopting-this-for-your-company)
-10. [Quickstart](#10-quickstart)
-11. [API Reference](#11-api-reference)
-12. [Repository Layout](#12-repository-layout)
-13. [Configuration Reference](#13-configuration-reference)
-14. [Limitations & Roadmap](#14-limitations--roadmap)
+4. [Exact-Source Citations](#4-exact-source-citations)
+5. [Observability Dashboard](#5-observability-dashboard)
+6. [Evaluation Results](#6-evaluation-results)
+7. [Adopting This for Your Company](#7-adopting-this-for-your-company)
+8. [Quickstart](#8-quickstart)
+9. [Repository Layout](#9-repository-layout)
+10. [Configuration Reference](#10-configuration-reference)
+11. [Limitations & Roadmap](#11-limitations--roadmap)
 
 ---
 
@@ -82,64 +79,7 @@ document it used.
 
 ## 3. Architecture
 
-### 3.1 System view
-
-```mermaid
-flowchart LR
-    subgraph Client["Browser"]
-        CHAT["Chat UI<br/>index.html"]
-        DASH["Analysis UI<br/>analysis.js + analysis.css"]
-    end
-
-    subgraph API["FastAPI · app/main.py"]
-        ROOT["GET /"]
-        CHATAPI["POST /api/chat"]
-        INGEST["POST /api/ingest"]
-        HEALTH["GET /api/health"]
-        METRICS["GET /api/metrics"]
-        EVALAPI["GET /api/eval"]
-    end
-
-    subgraph Engine["AgenticRAGEngine · app/rag_engine.py"]
-        GRAPH["Compiled LangGraph<br/>10 nodes"]
-        EMB["MiniLM-L6-v2<br/>384-dim, normalized"]
-        RET["MMR + similarity retriever"]
-        WEBTOOL["WebSearchTool<br/>Tavily + keyless fallbacks"]
-    end
-
-    subgraph Obs["app/observability.py"]
-        TELEM["TelemetryStore<br/>best-effort JSON"]
-        BUILD["Metrics / eval payload builder"]
-    end
-
-    PC[("Pinecone<br/>industry-agentic-rag-kb<br/>namespace: langgraph-agentic-rag")]
-    LLM["Groq openai/gpt-oss-20b<br/>(OpenCode preferred if quota allows)"]
-    NET["Tavily · DuckDuckGo · Bing · Google News · Wikipedia"]
-
-    CHAT --> ROOT
-    CHAT --> CHATAPI
-    CHAT --> INGEST
-    DASH --> METRICS
-    DASH --> EVALAPI
-    METRICS --> BUILD
-    HEALTH --> GRAPH
-    CHATAPI --> GRAPH
-    INGEST --> EMB
-    GRAPH --> RET
-    GRAPH --> WEBTOOL
-    GRAPH --> LLM
-    RET --> EMB
-    RET --> PC
-    WEBTOOL --> NET
-    BUILD --> TELEM
-    BUILD --> EVALAPI
-```
-
-**Design rule:** observability is a *sidecar*. `build_metrics_payload()` reads engine stats, eval
-artifacts and the upload registry; `TelemetryStore.record_success()` runs *after* the chat response
-is produced, inside a `try/except` that can never fail a request. The dashboard has no write path.
-
-### 3.2 Agent workflow (LangGraph)
+### 3.1 Agent workflow (LangGraph)
 
 ```mermaid
 flowchart TD
@@ -177,7 +117,7 @@ flowchart TD
   returns to the route that failed, so the graph cannot loop.
 - **Direct answers never touch retrieval.** Greetings and general knowledge cost one LLM call.
 
-### 3.3 Agent state
+### 3.2 Agent state
 
 `AgentState` is a `TypedDict` carried through every node:
 
@@ -198,272 +138,7 @@ flowchart TD
 
 ---
 
-## 4. The RAG Pipeline, Step by Step
-
-### Stage 0 — Offline: corpus → chunks → vectors
-
-This is the part that determines whether retrieval is even possible.
-
-**0.1 Corpus.** Nine markdown policy documents with explicit heading hierarchies, tables and FAQ
-blocks. A synthetic-data blockquote is stripped before hashing so boilerplate never becomes a chunk.
-
-**0.2 Chunking (`semantic-markdown-v3`).**
-
-| Operation | Setting | Why |
-|---|---|---|
-| Structure split | `MarkdownHeaderTextSplitter` on `#` to `####` | Never split across a policy boundary |
-| Semantic split | `SemanticChunker` (percentile, threshold 90, buffer 1) for sections > 2200 chars | Cut where meaning changes, not at character 900 |
-| Safety net | `RecursiveCharacterTextSplitter(1000, 150)` | Guarantees a hard upper bound |
-| Small-chunk merge | merge < 400 chars, target `MAX_CHUNK_CHARS=1600` | Avoid contextless fragments |
-| Dedupe | normalized SHA-256 on raw text | Removes repeated FAQ blocks |
-| Enrichment | `source`, `file_name`, `doc_id`, `section`, `chunk_index`, char offsets, `content_hash`, deterministic `chunk_id` | Enables exact citations and idempotent upserts |
-| **Heading prefix** | `[Header 1 > Header 2 > ...]` prepended | The embedding sees the policy context even mid-section |
-
-**Why the heading prefix mattered:** the L5 notice-period chunk contained the correct fact
-(`60 days for L4 and L5`) but not the words "notice period" in a retrievable position. Prefixing
-the heading path made that chunk the top MMR hit. This single change fixed the observed failure.
-
-**Resulting index (verified):**
-
-| Metric | Value |
-|---|---:|
-| Documents | 9 |
-| Raw chunks before dedupe | 1,974 |
-| Duplicate chunks removed | 146 |
-| **Unique indexed chunks / vectors** | **1,828** |
-| Chunk size min / avg / max | 296 / 934 / 1,668 chars |
-| Indexed characters | 1,707,351 |
-| Estimated indexed tokens (chars ÷ 4) | 426,838 |
-
-**0.3 Embeddings.** `sentence-transformers/all-MiniLM-L6-v2`, 384 dimensions,
-`normalize_embeddings=True` (so cosine similarity is well-behaved). Runs locally — no embedding
-API key, no per-token embedding cost, no document text leaving the host for embedding.
-
-**0.4 Vector store.** Pinecone index `industry-agentic-rag-kb`, namespace
-`langgraph-agentic-rag`, cosine metric. Writes are version-aware: the indexing path compares
-vector count, sample IDs and the stored `chunking_version`, deletes stale vectors and re-indexes
-when the chunking strategy changes. Deterministic `chunk_id`s make the operation idempotent.
-
----
-
-### Stage 1 — Router (no LLM)
-
-**Input:** the raw question. **Output:** `source_used` set to `kb`, `web` or `direct`, plus a trace
-step. **Cost:** microseconds.
-
-The router is a deterministic, ordered rule set — not a classifier model. Ordering matters because
-signals overlap:
-
-| Priority | Signal | Route |
-|---:|---|---|
-| 1 | Greeting / thanks / "what can you do" (`SIMPLE_CHAT_RE`) | `direct` |
-| 2 | Live external (`weather`, `news`, `repo rate`, `stock price`, `latest`, `RBI`) | `web` |
-| 3 | Literal `aurora` | `kb` |
-| 4 | Weak external signal **and** recency (`statutory`, `law` + `current/today/2026`) | `web` |
-| 5 | Company topic (`employee`, `payroll`, `leave`, `gratuity`, `MFA`) | `kb` |
-| 6 | General knowledge (`what does X stand for`, `define`, `difference between`) | `direct` |
-| 7 | Remaining external signal | `web` |
-| 8 | Default | `kb` |
-
-**Why rules instead of an LLM router:** routing is the highest-leverage, lowest-tolerance decision
-in the pipeline. Rules are auditable, deterministic under evaluation, free, and cannot be
-prompt-injected. The trade-off is that new domains require new patterns — see
-[§9](#9-adopting-this-for-your-company).
-
----
-
-### Stage 2 — KB Retrieval
-
-**Input:** `current_query`. **Output:** `kb_docs` (≤ 10), trace with chunk count and document types.
-
-Two retrievers run and their results are merged:
-
-1. **MMR** — `search_type="mmr"`, `k=6`, `fetch_k=20`, `lambda_mult=0.5`. Maximal Marginal
-   Relevance trades pure similarity for diversity, which prevents six near-identical FAQ chunks
-   from crowding out the one clause that answers the question.
-2. **Topic-expanded similarity** — `similarity_search(_expand_query(query), k=6)`. The query is
-   augmented with domain vocabulary from `RETRIEVAL_HINTS` (for example *"notice period separation
-   resignation probation"*), which bridges vocabulary mismatch between how employees ask and how
-   policy documents phrase things.
-
-Merged results are deduplicated by `chunk_id` (falling back to source + section + text prefix),
-then truncated to **10 chunks**. Every retrieved chunk carries its `doc_type`, `doc_code`,
-`file_name`, `section`, cleaned `snippet` and `chunk_id` into the response.
-
-**Failure behaviour:** if the similarity call raises, it is swallowed and MMR results are used —
-retrieval degrades, it does not fail.
-
----
-
-### Stage 3 — KB Evidence Grading
-
-**Input:** `question` + retrieved chunks. **Output:** `kb_grade` in `{good, weak}`.
-
-Two-tier grading, cheapest first:
-
-1. **Lexical fast path.** Question terms are extracted with a domain stopword list
-   (`aurora`, `policy`, `employee`, `current` removed). If **≥ 2 terms** match on word boundaries
-   **and** coverage is **≥ 60%** of the terms, the evidence is graded `good` without an LLM call.
-   This is the common case for well-formed policy questions and saves a full generation of latency.
-2. **LLM grader.** Otherwise a structured-output grader (`EvidenceGrade`, JSON mode) is asked a
-   strict question: *can at least one chunk answer the question?* The prompt is deliberately
-   biased against false negatives — partial or differently-worded evidence still counts as `good`;
-   `weak` is reserved for a missing fact or a different organization.
-
-**Why grade at all:** this is the single control that separates this system from naive RAG. Without
-it, retrieval quality silently becomes answer quality.
-
----
-
-### Stage 4 — Decision After KB Grading
-
-| Condition | Next node |
-|---|---|
-| `kb_grade == good` | `generate_from_kb` |
-| `kb_grade == weak` and external search allowed for this question | `search_web` |
-| `kb_grade == weak` and question is internal-only | `answer_insufficient` |
-
-`_external_search_allowed()` returns `false` when the question contains internal markers
-(`aurora`, `our`, `internal`, `handbook`, `company policy`) or a company topic, and `true` for
-strong external signals or statutory/legal context. This prevents the worst failure mode: quietly
-answering an internal policy question from a random internet page.
-
----
-
-### Stage 5 — Web Search
-
-**Input:** `current_query`. **Output:** `web_results` (flattened text), trace with char count and
-domains.
-
-Provider ladder, first success wins:
-
-```text
-TavilySearch (if key valid)
-  -> DuckDuckGo HTML
-  -> Bing News RSS
-  -> Google News RSS
-  -> Wikipedia search API
-  -> DuckDuckGo Instant Answer API
-  -> Wikipedia supplemental lookup (title-matched, full extract, legal/statutory variants)
-```
-
-Hardening that exists because the happy path did not hold in practice:
-
-- **Relevance filter** — tokens from the query must match the result's title/content/URL; a single
-  match only counts if the token is ≥ 6 characters. Stops generic news drift.
-- **Official-domain ranking** — for financial/statutory questions, `gov.in`, `rbi.org.in`,
-  `epfindia.gov.in`, `mospi.gov.in`, `incometax.gov.in`, `labour.gov.in` sort first.
-- **Query augmentation** — statutory questions get `site:` hints (`_official_query`) so the search
-  engine is biased toward primary sources.
-- **Article enrichment** — up to four pages are fetched and reduced to readable paragraphs
-  (1800 chars) so the grader sees substance, not headlines.
-- **Wikipedia supplement** — appended after the first provider succeeds, because statutory ceilings
-  (e.g. Payment of Gratuity Act) are reliably stated in Wikipedia extracts but inconsistently in
-  news. Uses a descriptive `User-Agent`; the browser UA got rate-limited.
-- **Retry pacing** — 250 ms between providers; every provider failure is caught.
-
-**Failure behaviour:** an empty result set is a valid outcome. It flows to the web grader and
-becomes an honest refusal, not an exception.
-
----
-
-### Stage 6 — Web Evidence Grading
-
-**Input:** `question` + `web_results`. **Output:** `web_grade`.
-
-Structured JSON grading (`good` / `weak`) with a deliberate fallback: on `json_validate_failed`
-(observed with ~9 KB evidence), the plain LLM is asked for one word and the text is parsed. The
-grader also records `failed_route="web"` so the rewriter knows where to retry.
-
----
-
-### Stage 7 — Decision After Web Grading
-
-| Condition | Next node |
-|---|---|
-| `web_grade == good` | `generate_from_web` |
-| `web_grade == weak` and `retry_count < MAX_RETRIES (=1)` | `rewrite_query` |
-| `web_grade == weak` and retries exhausted | `answer_insufficient` |
-
----
-
-### Stage 8 — Query Rewriting (bounded)
-
-**Input:** `question`, `retry_count`, `failed_route`. **Output:** new `current_query`, incremented
-`retry_count`.
-
-The LLM is instructed to preserve intent, be specific and search-friendly, never answer, and return
-only the query. The graph then routes back to **web** (or KB if that was the failing route), which
-is why the loop terminates: `retry_count` only increases, and the decision function checks it.
-
----
-
-### Stage 9 — Grounded Generation
-
-Two distinct prompts, because the constraints differ.
-
-**KB generation**
-
-- Answer **only** from the supplied context.
-- Read tables by exact row (the prompt explicitly calls out Casual Leave vs Sick Leave).
-- Quote the exact number or line used *before* explaining it.
-- Name the specific policy document inside the answer.
-- **Forbidden:** generic lines like "based on the Aurora Dynamics private KB" or
-  "Source type: Private KB", and any hand-written Sources section — the server owns citations.
-
-**Web generation**
-
-- Answer **only** from web context; state that the KB was insufficient.
-- Name the specific titles/domains used; include useful URLs.
-- **Forbidden:** "Answer (based on web search)" headings and generic source-type lines.
-
-Both paths pass through `_strip_generic_source_lines()` as a second line of defence — prompt rules
-alone are never treated as a guarantee.
-
----
-
-### Stage 10 — Response Assembly
-
-`ask()` is the only place citations and the response contract are produced:
-
-1. Strip generic source lines from the model output.
-2. Resolve every retrieved chunk with `_kb_source_record()` into typed source records.
-3. Aggregate chunk records into documents with `_aggregate_source_documents()` — `doc_type`,
-   `doc_code`, `file_name`, `chunks`, `sections`.
-4. For `private_kb`: append `**Sources:** <Doc Type> — <Section>`.
-5. For `web_search`: parse `Title:` / `URL:` blocks and append titled sources with domains.
-6. Measure `latency_ms` (wall clock around `app.invoke`).
-7. Return the contract below.
-
-```json
-{
-  "question": "...",
-  "answer": "...",
-  "source_used": "private_kb",
-  "source_label": "Private KB",
-  "kb_grade": "good",
-  "web_grade": "",
-  "retry_count": 0,
-  "trace": [{"node": "Router", "detail": "..."}, {"node": "KB Retriever", "detail": "..."}],
-  "kb_sources": [{"doc_type": "...", "doc_code": "...", "section": "...", "snippet": "..."}],
-  "source_documents": [{"doc_type": "...", "chunks": 3, "sections": ["..."]}],
-  "web_sources": [{"title": "...", "url": "...", "site": "..."}],
-  "latency_ms": 2740
-}
-```
-
----
-
-### Stage 11 — Telemetry (non-blocking)
-
-After the response is returned, the API records one event: timestamp, source, grades, latency,
-retry count, estimated tokens and the graph trace. It is wrapped in `try/except` and persisted
-best-effort to `artifacts/telemetry.json` (last 400 events). **A telemetry failure can never fail a
-chat request**, which is the correct trade-off for a sidecar.
-
----
-
-## 5. Exact-Source Citations
+## 4. Exact-Source Citations
 
 Every KB answer resolves to a canonical document, never a placeholder.
 
@@ -489,7 +164,7 @@ Web answers receive the equivalent: `**Sources:** Payment of Gratuity Act, 1972 
 
 ---
 
-## 6. Observability Dashboard
+## 5. Observability Dashboard
 
 A second top-level section beside Chat. It is **read-only** and shares no mutable state with the
 chat path.
@@ -513,13 +188,13 @@ synthetic numbers.
 
 ---
 
-## 7. Evaluation Results
+## 6. Evaluation Results
 
 Two independent evaluations over the same corpus: **retrieval quality** (ranx) and **answer
 quality** (RAGAS). Baseline = fixed-size chunking. After = `semantic-markdown-v3` (+ reranking for
 the retrieval comparison).
 
-### 7.1 Retrieval — ranx
+### 6.1 Retrieval — ranx
 
 | Metric | Baseline | After · no rerank | After · rerank | Δ Baseline → Rerank |
 |---|---:|---:|---:|---:|
@@ -534,7 +209,7 @@ no-rerank loses Recall@4 and MRR versus the baseline. The gain appears when rera
 `after_rerank` leads all five metrics. The correct conclusion is "better chunks plus reranking",
 not "better chunks alone".
 
-### 7.2 Per-question coverage (q01–q10)
+### 6.2 Per-question coverage (q01–q10)
 
 Coverage is the fraction of relevant chunks retrieved at a cutoff.
 
@@ -555,7 +230,7 @@ Coverage is the fraction of relevant chunks retrieved at a cutoff.
 (casual leave, company mission) are closed. The no-rerank configuration regresses q08 and q10,
 which is exactly why reranking is part of the "after" configuration rather than an optional extra.
 
-### 7.3 Generation quality — RAGAS
+### 6.3 Generation quality — RAGAS
 
 | Metric | Baseline | After | Δ |
 |---|---:|---:|---:|
@@ -575,7 +250,7 @@ which is exactly why reranking is part of the "after" configuration rather than 
   relevancy at a small precision cost. Given the +0.1736 Recall@4 and +0.1095 relevancy, the
   trade is favourable; it is documented rather than hidden.
 
-### 7.4 Golden dataset
+### 6.4 Golden dataset
 
 `aurora_dynamics_golden_dataset_25.csv` — 25 schema-complete questions
 (`id, category, question, gold_answer, expected_source, expected_document_type,
@@ -585,48 +260,7 @@ citation correctness when the corpus or prompts change.
 
 ---
 
-## 8. Production Readiness
-
-### 8.1 What is genuinely hardened
-
-| Area | Control |
-|---|---|
-| Retrieval failure | MMR-only degradation if the similarity pass raises |
-| Weak evidence | Grader gate; generation cannot run on `weak` KB evidence |
-| Infinite loops | `MAX_RETRIES = 1`, monotonic `retry_count`, directional rewrite |
-| Provider outage | Tavily to five keyless search fallbacks; OpenCode to Groq |
-| Malformed LLM JSON | Web grader falls back to plain-text `good`/`weak` parsing |
-| Hallucinated citations | Generic source lines stripped; citations built server-side |
-| Internal-question leakage | `_external_search_allowed()` blocks web fallback for internal-only questions |
-| Ingestion abuse | Extension allowlist, 20 MB cap, empty-file rejection, SHA-256 dedupe, optional `X-Admin-Key` |
-| Telemetry blast radius | Post-response, `try/except`-wrapped, JSON persisted atomically via temp-file replace |
-| Dashboard risk | Read-only endpoints; no mutation of engine, graph, prompts or `/api/chat` |
-| Determinism | Router is regex; `temperature=0`; deterministic `chunk_id`s and idempotent upserts |
-
-### 8.2 What is *not* yet production-complete
-
-Be explicit about this before pointing it at real employees:
-
-- **No authentication or per-user authorization.** Anyone who can reach the port can chat. Add SSO
-  (OIDC) and per-user rate limiting before exposure.
-- **No container/deployment manifest.** There is no `Dockerfile`, compose file or IaC in the repo.
-- **Telemetry is local JSON.** Fine for a single process; use a real sink (OTel, Prometheus,
-  Postgres) for multi-worker or multi-instance deployments, and note that the in-process store is
-  per-worker.
-- **Evaluation is not in CI.** RAGAS/ranx artifacts are committed results, not a pipeline gate.
-- **Index/version management is notebook-driven.** There is no `reindex` CLI; the version-aware
-  upload logic lives in the notebook sections.
-- **Provider quotas are free-tier.** Groq `200,000` tokens/day; Tavily `1,000` credits/month. The
-  dashboard surfaces this; capacity planning is still required.
-- **No PII/compliance controls in code.** If you index real HR data, add data classification,
-  retention, redaction and access logging (relevant to DPDP/GDPR).
-
-**Verdict:** production-*shaped* — the failure paths are engineered and observable. It is not
-production-*certified* until auth, deployment packaging and a real telemetry sink are added.
-
----
-
-## 9. Adopting This for Your Company
+## 7. Adopting This for Your Company
 
 ### Step 1 — Replace the corpus
 
@@ -690,13 +324,13 @@ This is the highest-value tuning step. In `app/rag_engine.py`:
 
 ### Step 7 — Harden for your environment
 
-Add SSO, a container image, a telemetry sink and per-user rate limiting (see
-[§8.2](#82-what-is-not-yet-production-complete)). Keep the ingestion endpoint behind
-`ADMIN_API_KEY` or an internal network boundary.
+Add SSO, a container image, a telemetry sink and per-user rate limiting before exposing
+the service to real employees. Keep the ingestion endpoint behind `ADMIN_API_KEY` or an
+internal network boundary.
 
 ---
 
-## 10. Quickstart
+## 8. Quickstart
 
 ```bash
 # 1. Environment
@@ -726,35 +360,7 @@ handshake); `/`, `/static/analysis.css`, `/static/analysis.js`, `/api/health`, `
 
 ---
 
-## 11. API Reference
-
-| Method | Path | Auth | Purpose |
-|---|---|---|---|
-| `GET` | `/` | — | Chat UI |
-| `GET` | `/api/health` | — | Liveness + engine stats (vectors, docs, model) |
-| `POST` | `/api/chat` | — | Ask a question; returns the full response contract |
-| `POST` | `/api/ingest` | `X-Admin-Key` if `ADMIN_API_KEY` set | Upload PDF/DOCX/TXT/MD (≤ 20 MB) |
-| `GET` | `/api/metrics` | — | Read-only observability payload |
-| `GET` | `/api/eval` | — | Raw RAGAS + ranx artifacts |
-
-```bash
-curl -s -X POST http://127.0.0.1:8000/api/chat \
-  -H "Content-Type: application/json" \
-  -d '{"question":"What is the notice period for an L5 employee?"}'
-```
-
-```bash
-curl -s -X POST http://127.0.0.1:8000/api/ingest \
-  -H "X-Admin-Key: $ADMIN_API_KEY" \
-  -F "file=@your_policy.pdf"
-```
-
-Ingestion responses are `indexed` or `duplicate` (SHA-256 match), with `doc_type`, `doc_code`
-and `chunks`.
-
----
-
-## 12. Repository Layout
+## 9. Repository Layout
 
 ```text
 .
@@ -784,7 +390,7 @@ and `chunks`.
 
 ---
 
-## 13. Configuration Reference
+## 10. Configuration Reference
 
 ### Engine constants (`app/rag_engine.py`)
 
@@ -823,7 +429,7 @@ and `chunks`.
 
 ---
 
-## 14. Limitations & Roadmap
+## 11. Limitations & Roadmap
 
 **Known limitations**
 
