@@ -3,5 +3,7 @@ PROJECT_BRIEF.md
 __pycache__/
 *.pyc
 .venv/
+artifacts/uploads_registry.json
+artifacts/telemetry.json
 .DS_Store
 Thumbs.db
