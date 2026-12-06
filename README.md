@@ -390,32 +390,6 @@ handshake); `/`, `/static/analysis.css`, `/static/analysis.js`, `/api/health`, `
 
 ---
 
-## 10. Configuration Reference
-
-### Engine constants (`app/rag_engine.py`)
-
-| Constant | Value | Meaning |
-|---|---|---|
-| `INDEX_NAME` | `industry-agentic-rag-kb` | Pinecone index |
-| `NAMESPACE` | `langgraph-agentic-rag` | Vector namespace |
-| `MAX_RETRIES` | `1` | Rewrite/retry ceiling |
-| MMR retriever | `k=6, fetch_k=20, lambda_mult=0.5` | Diversity-aware retrieval |
-| Similarity pass | `k=6` on expanded query | Vocabulary bridging |
-| Chunk cap | `10` | Context size ceiling |
-| `MAX_UPLOAD_BYTES` | `20 MB` | Ingestion guard |
-| Upload chunking | `900 / 120` | Uploaded-file splitter |
-| Upload formats | `.pdf .docx .txt .md` | Allowlist |
-
-### Environment
-
-| Variable | Required | Effect when missing |
-|---|---|---|
-| `PINECONE_API_KEY` | **Yes** | Engine cannot initialise |
-| `GROQ_API_KEY` | **Yes** | No fallback LLM |
-| `TAVILY_API_KEY` | No | Keyless search providers take over |
-| `OPENCODE_API_KEY` | No | Groq is used |
-| `ADMIN_API_KEY` | No | `/api/ingest` is open |
-| `APP_ENV` / `ENVIRONMENT` | No | Badge shows `Local` |
 
 ### Pinned stack
 
@@ -427,27 +401,6 @@ handshake); `/`, `/static/analysis.css`, `/static/analysis.js`, `/api/health`, `
 > `fastapi` and `uvicorn` are installed in the environment but are not listed in
 > `requirements.txt`; add them when you build a deployment image.
 
----
-
-## 11. Limitations & Roadmap
-
-**Known limitations**
-
-- Router is rule-based: a genuinely new domain needs new regexes (by design — it keeps routing
-  auditable).
-- Web quality is provider-dependent; the keyless ladder is resilient, not authoritative.
-- Token counts are estimates (`chars ÷ 4`), surfaced as `≈` in the UI.
-- Free-tier quotas (`200k` TPD Groq, `1,000` Tavily credits/month) cap throughput.
-- The observability telemetry is per-process JSON, so horizontal scaling splits the view.
-
-**Roadmap**
-
-1. OIDC/SSO + per-user rate limiting for the chat endpoint.
-2. CI gate that re-runs RAGAS/ranx and fails on regression thresholds.
-3. `reindex` CLI with explicit chunk-version diffing.
-4. OTel/Prometheus telemetry sink and alerting on `insufficient_evidence` and p95 latency.
-5. Cross-encoder reranking in the live path (the evaluation already shows its value).
-6. Multi-tenant namespaces per department, with per-tenant citation maps.
 
 ---
 
