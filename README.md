@@ -1,4 +1,4 @@
-# Aurora Dynamics — Agentic RAG Copilot
+# Aurora Dynamics — Advanced Agentic RAG Copilot
 
 **A production-shaped, self-correcting RAG assistant for enterprise policy knowledge.**
 
