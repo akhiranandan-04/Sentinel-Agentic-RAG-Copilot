@@ -358,6 +358,58 @@ handshake); `/`, `/static/analysis.css`, `/static/analysis.js`, `/api/health`, `
 
 ---
 
+### 8.1 Run with Docker
+
+```bash
+copy .env.example .env      # Windows
+cp .env.example .env        # macOS / Linux
+# fill in PINECONE_API_KEY and GROQ_API_KEY (the engine cannot start without them)
+
+docker compose up --build
+```
+
+Open `http://localhost:8000` for Chat and `http://localhost:8000/#analysis` for Observability.
+`/api/health` returns `{"status": "ok", ...}` once the embedding model and the Pinecone handshake are up.
+
+**What the image does**
+
+| Decision | Reason |
+|---|---|
+| `python:3.13-slim`, multi-stage build | Build toolchain stays out of the runtime layer |
+| Runs as `appuser` (uid 10001) | No root process serving HTTP |
+| `all-MiniLM-L6-v2` baked in at build time | Startup never waits on — or fails because of — a Hugging Face download |
+| Listens on `${PORT:-8000}` | App Platform injects `PORT`; compose and droplet runs stay on 8000 |
+| Writable `artifacts/` + named volume | `telemetry.json` and `uploads_registry.json` survive restarts |
+| Healthcheck on `/api/health`, 90 s start period | Covers the ~18 s cold start plus embedding load |
+
+`.env` is excluded by `.dockerignore`, so secrets are passed at run time and never baked into the image.
+
+### 8.2 Deploy to DigitalOcean
+
+**App Platform (builds from your Git repo).** Push the repository, create an app, and let it detect
+the `Dockerfile`. Keep the HTTP port at the platform default `8080` — the container reads `PORT`, so
+nothing needs changing — then add `PINECONE_API_KEY` and `GROQ_API_KEY` (optionally
+`TAVILY_API_KEY`, `ADMIN_API_KEY`) as run-time environment variables. Choose an instance with at
+least **2 GB RAM** (`apps-s-1vcpu-2gb` or larger); torch plus the embedding model does not fit in
+512 MB. Attach a volume mounted at `/app/artifacts` if telemetry should persist across deployments.
+
+**Droplet (`docker compose`).** On a 2 GB+ Ubuntu droplet with Docker installed:
+
+```bash
+git clone <your-repo> && cd <your-repo>
+cp .env.example .env && nano .env      # add the API keys
+docker compose up -d --build
+```
+
+Terminate TLS with Caddy, Nginx, or a DigitalOcean Load Balancer in front of it — the container
+serves plain HTTP on 8000.
+
+> The image is large: `torch` and its dependencies dominate, so the first build is slow and needs a
+> few GB of free disk. No GPU is required at runtime — embeddings run on CPU — but the default PyPI
+> `torch` wheel still bundles CUDA libraries, which is what makes the image big.
+
+---
+
 ## 9. Repository Layout
 
 ```text
@@ -383,6 +435,9 @@ handshake); `/`, `/static/analysis.css`, `/static/analysis.js`, `/api/health`, `
 ├── Agentic_RAG.executed.ipynb   # executed pipeline notebook (chunking → index → demos)
 ├── aurora_dynamics_golden_dataset_25.csv
 ├── requirements.txt
+├── Dockerfile                   # multi-stage python:3.13-slim image, runs non-root
+├── docker-compose.yml           # local / droplet run with env vars + artifacts volume
+├── .env.example                 # required and optional environment variables
 └── README.md
 ```
 
@@ -396,8 +451,8 @@ handshake); `/`, `/static/analysis.css`, `/static/analysis.js`, `/api/health`, `
 `langchain-huggingface==1.2.2` · `langchain-tavily==0.2.18` · `langchain-experimental==0.4.2` ·
 `sentence-transformers==6.1.0` · `torch==2.14.1`
 
-> `fastapi` and `uvicorn` are installed in the environment but are not listed in
-> `requirements.txt`; add them when you build a deployment image.
+> `fastapi`, `uvicorn[standard]` and `pypdf` are listed in `requirements.txt` so the container
+> image installs the serving layer; `torch` runs on CPU and needs no GPU runtime.
 
 
 ---
