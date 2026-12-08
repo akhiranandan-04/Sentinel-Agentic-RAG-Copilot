@@ -384,31 +384,7 @@ Open `http://localhost:8000` for Chat and `http://localhost:8000/#analysis` for 
 
 `.env` is excluded by `.dockerignore`, so secrets are passed at run time and never baked into the image.
 
-### 8.2 Deploy to DigitalOcean
-
-**App Platform (builds from your Git repo).** Push the repository, create an app, and let it detect
-the `Dockerfile`. Keep the HTTP port at the platform default `8080` — the container reads `PORT`, so
-nothing needs changing — then add `PINECONE_API_KEY` and `GROQ_API_KEY` (optionally
-`TAVILY_API_KEY`, `ADMIN_API_KEY`) as run-time environment variables. Choose an instance with at
-least **2 GB RAM** (`apps-s-1vcpu-2gb` or larger); torch plus the embedding model does not fit in
-512 MB. Attach a volume mounted at `/app/artifacts` if telemetry should persist across deployments.
-
-**Droplet (`docker compose`).** On a 2 GB+ Ubuntu droplet with Docker installed:
-
-```bash
-git clone <your-repo> && cd <your-repo>
-cp .env.example .env && nano .env      # add the API keys
-docker compose up -d --build
-```
-
-Terminate TLS with Caddy, Nginx, or a DigitalOcean Load Balancer in front of it — the container
-serves plain HTTP on 8000.
-
-> The image is large: `torch` and its dependencies dominate, so the first build is slow and needs a
-> few GB of free disk. No GPU is required at runtime — embeddings run on CPU — but the default PyPI
-> `torch` wheel still bundles CUDA libraries, which is what makes the image big.
-
----
+--- 
 
 ## 9. Repository Layout
 
