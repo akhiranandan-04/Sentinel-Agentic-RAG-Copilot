@@ -1,0 +1,29 @@
+services:
+  app:
+    build: .
+    image: aurora-rag-copilot:latest
+    container_name: aurora-rag-copilot
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      PORT: 8000
+    volumes:
+      # Persists telemetry.json and uploads_registry.json across restarts/redeploys.
+      # Evaluation artifacts are baked into the image; `docker compose down -v` resets this.
+      - aurora-artifacts:/app/artifacts
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os,sys,urllib.request; p=os.environ.get('PORT','8000'); sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:%s/api/health' % p, timeout=4).status == 200 else 1)"
+      interval: 30s
+      timeout: 5s
+      start_period: 90s
+      retries: 3
+
+volumes:
+  aurora-artifacts:
