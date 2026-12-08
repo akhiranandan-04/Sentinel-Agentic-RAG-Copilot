@@ -222,6 +222,7 @@
     syncTabs("analysis");
     if (history.replaceState) history.replaceState(null, "", location.pathname + location.search + "#analysis");
     if (!state.metrics && !state.eval) loadData(true);
+    else loadData(false);
     if (!refreshTimer) refreshTimer = setInterval(function () { loadData(false); }, 60000);
   }
 
@@ -1207,8 +1208,7 @@
           { name: "p95", color: p.c4, values: view.hours.map(function (h) { return h.p95; }), fill: false, dashed: true },
           { name: "p99", color: p.c5, values: view.hours.map(function (h) { return h.p99; }), fill: false }
         ],
-        yFormat: latency,
-        yMax: 12000
+        yFormat: latency
       });
     }
     var volumeEl = document.querySelector('[data-chart="volume"]');
@@ -1289,7 +1289,7 @@
     return body;
   }
 
-  function xLabels(labels, w, h, padL, padR, padB, step) {
+  function xLabels(p, labels, w, h, padL, padR, padB, step) {
     if (!labels.length) return "";
     var n = labels.length;
     var body = "";
@@ -1304,8 +1304,8 @@
   function areaChart(el, cfg) {
     if (!el) return;
     var p = palette();
-    var w = 640;
-    var h = 230;
+    var w = Math.max(320, Math.round(el.clientWidth || 640));
+    var h = Math.max(160, Math.round(el.clientHeight || 230));
     var padL = 44;
     var padR = 16;
     var padT = 14;
@@ -1323,12 +1323,17 @@
     var y = function (value) { return padT + (h - padT - padB) - (Math.max(0, Math.min(Number(value), yMax)) / yMax) * (h - padT - padB); };
     var defs = [];
     var body = chartGrid(p, w, h, padL, padR, padT, padB, yMax, cfg.yFormat);
-    body += xLabels(cfg.labels, w, h, padL, padR, padB);
+    body += xLabels(p, cfg.labels, w, h, padL, padR, padB);
     cfg.series.forEach(function (series) {
       var points = series.values.map(function (value, index) {
         return value == null || !isFinite(value) ? null : [x(index), y(Number(value))];
       }).filter(Boolean);
-      if (points.length < 2) return;
+      if (points.length < 2) {
+        if (points.length === 1) {
+          body += '<circle cx="' + points[0][0] + '" cy="' + points[0][1] + '" r="3" fill="' + series.color + '"/>';
+        }
+        return;
+      }
       if (series.fill) {
         var gradient = nextId("area");
         defs.push('<linearGradient id="' + gradient + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + series.color + '" stop-opacity=".3"/><stop offset="1" stop-color="' + series.color + '" stop-opacity="0"/></linearGradient>');
@@ -1346,8 +1351,8 @@
   function stackedAreaChart(el, cfg) {
     if (!el) return;
     var p = palette();
-    var w = 640;
-    var h = 230;
+    var w = Math.max(320, Math.round(el.clientWidth || 640));
+    var h = Math.max(160, Math.round(el.clientHeight || 230));
     var padL = 44;
     var padR = 16;
     var padT = 14;
@@ -1367,7 +1372,7 @@
     var y = function (value) { return padT + (h - padT - padB) - (Math.max(0, Math.min(value, yMax)) / yMax) * (h - padT - padB); };
     var defs = [];
     var body = chartGrid(p, w, h, padL, padR, padT, padB, yMax, cfg.yFormat);
-    body += xLabels(cfg.labels, w, h, padL, padR, padB);
+    body += xLabels(p, cfg.labels, w, h, padL, padR, padB);
     cfg.series.forEach(function (series, index) {
       var upper = cumulative[index].map(function (value, i) { return [x(i), y(value)]; });
       var lower = cumulative[index].map(function (value, i) {
@@ -1420,8 +1425,8 @@
   function groupedBars(el, cfg) {
     if (!el) return;
     var p = palette();
-    var w = 640;
-    var h = 230;
+    var w = Math.max(320, Math.round(el.clientWidth || 640));
+    var h = Math.max(160, Math.round(el.clientHeight || 230));
     var padL = 44;
     var padR = 16;
     var padT = 18;
@@ -1436,7 +1441,7 @@
     var barW = Math.max(7, Math.min(30, (innerW - barGap * (cfg.series.length - 1)) / cfg.series.length));
     var barTotal = barW * cfg.series.length + barGap * (cfg.series.length - 1);
     var body = chartGrid(p, w, h, padL, padR, padT, padB, yMax, cfg.yFormat);
-    body += xLabels(cfg.labels, w, h, padL, padR, padB, 1);
+    body += xLabels(p, cfg.labels, w, h, padL, padR, padB, 1);
     cfg.series.forEach(function (series) {
       series.values.forEach(function (value, index) {
         var barH = Math.max(1, (Math.max(0, Math.min(Number(value), yMax)) / yMax) * plotH);
@@ -1485,6 +1490,15 @@
 
   window.addEventListener("hashchange", function () {
     if (location.hash === "#analysis") openAnalysis();
+  });
+
+  var resizeTimer = null;
+  window.addEventListener("resize", function () {
+    if (!state.metrics) return;
+    window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(function () {
+      if (location.hash === "#analysis") renderDashboard();
+    }, 180);
   });
 
   updateThemeButton();
