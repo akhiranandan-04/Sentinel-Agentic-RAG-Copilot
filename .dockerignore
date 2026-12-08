@@ -1,0 +1,30 @@
+# Secrets — never bake into an image
+.env
+.env.*
+!.env.example
+
+# VCS / editor / tooling
+.git
+.gitignore
+.freebuff
+PROJECT_BRIEF.md
+
+# Python noise
+.venv
+__pycache__
+*.py[cod]
+.pytest_cache
+
+# Notebook-only and offline assets (not needed by the running service)
+Agentic_RAG.ipynb
+company_docs_pdf/
+scripts/
+aurora_dynamics_golden_dataset_25.csv
+artifacts/baseline_chunks.pkl
+artifacts/telemetry.json
+artifacts/uploads_registry.json
+
+# Container build files themselves
+Dockerfile
+docker-compose.yml
+.dockerignore
