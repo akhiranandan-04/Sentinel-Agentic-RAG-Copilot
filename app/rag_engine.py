@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import threading
@@ -19,9 +20,9 @@ import requests
 from bs4 import BeautifulSoup
 from dotenv import load_dotenv
 from langchain_core.documents import Document
+from langchain_core.embeddings import Embeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_groq import ChatGroq
-from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_pinecone import PineconeVectorStore
 from langgraph.graph import END, START, StateGraph
 from pinecone import Pinecone
@@ -936,14 +937,76 @@ def build_llm():
     return ChatGroq(model=model_name, temperature=0), f"groq/{model_name}"
 
 
+class HFEndpointEmbeddings(Embeddings):
+    """Lightweight 384-dim MiniLM embeddings via Hugging Face Inference API (no PyTorch required)."""
+
+    API_URL = (
+        "https://router.huggingface.co/hf-inference/models/"
+        "sentence-transformers/all-MiniLM-L6-v2/pipeline/feature-extraction"
+    )
+
+    def __init__(self, api_token: str, timeout: int = 30):
+        self.api_token = api_token
+        self.timeout = timeout
+
+    @staticmethod
+    def _normalize(vec: List[float]) -> List[float]:
+        norm = math.sqrt(sum(x * x for x in vec))
+        return [x / norm for x in vec] if norm > 0 else vec
+
+    def _request_embeddings(self, inputs: List[str]) -> List[List[float]]:
+        resp = requests.post(
+            self.API_URL,
+            headers={"Authorization": f"Bearer {self.api_token}"},
+            json={"inputs": inputs, "options": {"wait_for_model": True}},
+            timeout=self.timeout,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        vectors: List[List[float]] = []
+        for item in data:
+            if item and isinstance(item[0], list):
+                # Mean-pool token embeddings if 2D matrix is returned
+                dim = len(item[0])
+                n_tok = len(item)
+                pooled = [sum(tok[i] for tok in item) / n_tok for i in range(dim)]
+                vectors.append(self._normalize(pooled))
+            else:
+                vectors.append(self._normalize([float(x) for x in item]))
+        return vectors
+
+    def embed_documents(self, texts: List[str]) -> List[List[float]]:
+        if not texts:
+            return []
+        out: List[List[float]] = []
+        for i in range(0, len(texts), 16):
+            out.extend(self._request_embeddings(texts[i : i + 16]))
+        return out
+
+    def embed_query(self, text: str) -> List[float]:
+        return self._request_embeddings([text])[0]
+
+
+def build_embeddings() -> tuple[Embeddings, str]:
+    """Use HF Inference API when HF_TOKEN is set; otherwise fall back to local MiniLM."""
+    hf_token = (os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACEHUB_API_TOKEN") or "").strip()
+    if hf_token:
+        return HFEndpointEmbeddings(api_token=hf_token), "hf-inference/all-MiniLM-L6-v2"
+
+    from langchain_huggingface import HuggingFaceEmbeddings
+
+    local = HuggingFaceEmbeddings(
+        model_name="sentence-transformers/all-MiniLM-L6-v2",
+        encode_kwargs={"normalize_embeddings": True},
+    )
+    return local, "local/all-MiniLM-L6-v2"
+
+
 class AgenticRAGEngine:
     """Singleton engine holding embeddings, Pinecone retriever, LLM, and compiled LangGraph."""
 
     def __init__(self):
-        self.embeddings = HuggingFaceEmbeddings(
-            model_name="sentence-transformers/all-MiniLM-L6-v2",
-            encode_kwargs={"normalize_embeddings": True},
-        )
+        self.embeddings, self.embedding_mode = build_embeddings()
         self.pc = Pinecone(api_key=os.environ["PINECONE_API_KEY"])
         self.index = self.pc.Index(INDEX_NAME)
         self.vectorstore = PineconeVectorStore(
