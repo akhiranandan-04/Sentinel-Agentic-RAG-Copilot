@@ -1,0 +1,20 @@
+# Lightweight runtime dependencies for free-tier cloud deployment (Render, Koyeb, Cloud Run, Vercel).
+# Uses Hugging Face Inference API via HF_TOKEN instead of local PyTorch / sentence-transformers.
+fastapi>=0.115.0
+uvicorn>=0.32.0
+python-multipart>=0.0.12
+python-dotenv>=1.0.1
+pydantic>=2.9.0
+requests>=2.32.0
+beautifulsoup4>=4.12.3
+pypdf>=5.0.0
+python-docx>=1.1.2
+langchain>=1.0.0
+langchain-core>=1.0.0
+langchain-groq>=1.0.0
+langchain-openai>=1.0.0
+langchain-pinecone>=0.2.12
+langchain-tavily>=0.2.0
+langchain-text-splitters>=1.0.0
+langgraph>=1.0.0
+pinecone>=7.0.0
